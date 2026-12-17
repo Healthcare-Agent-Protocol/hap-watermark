@@ -64,6 +64,7 @@ class TelnyxCall:
         self.verifier = WebhookVerifier(None if args.no_verify else os.environ.get("TELNYX_PUBLIC_KEY"))
         self.tx_q: queue.Queue = queue.Queue()  # 160-byte PCMU packets to send
         self.tx_active = threading.Event()
+        self.tx_wall0: float | None = None  # wall-clock time (epoch s) the first TX packet was sent
         self.last_chunk: int | None = None
         self.tx_call_id: str | None = None
         self.rx_call_id: str | None = None
@@ -168,6 +169,10 @@ class TelnyxCall:
                 log(f"[tx] stream started, format {m.get('start', {}).get('media_format')}")
                 self.tx_active.set()
                 sender = asyncio.create_task(self.tx_sender(ws))
+            elif m.get("event") == "media":  # audio coming back from the called party
+                media = m.get("media", {})
+                if media.get("track", "inbound") == "inbound" and media.get("payload"):
+                    self.on_far_end_audio(base64.b64decode(media["payload"]))
             elif m.get("event") == "stop":
                 break
         self.tx_active.clear()
@@ -181,6 +186,7 @@ class TelnyxCall:
         while self.tx_q.qsize() < self.args.tx_prebuffer:
             await asyncio.sleep(0.005)
         t0, n = time.monotonic(), 0
+        self.tx_wall0 = time.time()  # packet k (tx t = k * 20 ms) goes out at about tx_wall0 + tx t
         while not ws.closed and not self.stop.is_set():
             while self.tx_q.qsize() > 3 * self.args.tx_prebuffer:  # bound latency
                 self.tx_q.get_nowait()
@@ -231,7 +237,10 @@ class TelnyxCall:
         self.on_rx_audio(data)
 
     def on_rx_audio(self, data: bytes):
-        """Received PCMU (whole 20 ms packets, gaps refilled). Override."""
+        """Received PCMU on the answered leg (whole 20 ms packets, gaps refilled). Override."""
+
+    def on_far_end_audio(self, data: bytes):
+        """PCMU the called party sends back on the TX leg. Override."""
 
     async def serve_call(self, on_ready=None, on_teardown=None):
         """Start the webhook/media server, dial, wait for hangup / duration / Ctrl+C, clean up."""

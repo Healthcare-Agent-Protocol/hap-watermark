@@ -1,13 +1,14 @@
 """DSSS "bed" scheme: a 64-bit payload in a spread-spectrum room-tone bed (8 kHz telephony).
 
 The bed is +-1 pseudo-random chips at 8000 chips/s, filtered to a room-tone spectrum: that of a
-reference recording (option bed_path, default $DSSS_BED_PATH), else a generic room-tone shape. The embedder adds it to the outgoing audio (the
+reference recording (option bed_path; needs the `bed` extra: soundfile), else a generic room-tone shape. The embedder adds it to the outgoing audio (the
 bot's voice, or zeros), so the payload doesn't depend on the bot speaking.
 
 Frame (repeats for as long as the bed plays, optionally followed by a gap of gap_s seconds):
     [ SYNC: sync_chips of known PN ] [ DATA: coded symbols x chips_per_symbol, each = +-data PN ] [ GAP ]
 The gap carries no data (shaped filler noise, so the bed sounds continuous, or silence). It
 lets a detector that finishes, or restarts at, the end of one frame catch the next frame's sync.
+start_delay_s holds back the first frame by that long; the delay is filled like a gap.
 
 Payload: `payload_bits` (64 by default, 128 supported; any multiple of 8 up to 256) + CRC-16/CCITT
 -> rate-1/2 K=7 convolutional code (171,133 octal; 6 tail bits) -> fixed pseudo-random interleaver
@@ -25,14 +26,13 @@ Detector (streaming):
 from __future__ import annotations
 
 import functools
-import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from ..base import BaseScheme
-from ..spi import Detection, Detector, Embedder
+from ..spi import Detection, Detector, EmbedEvent, Embedder, EventSource
 
 _FS = 8000
 _PACKET = 160  # 20 ms
@@ -50,9 +50,10 @@ class DsssOptions:
     chips_per_symbol: int = 120  # spreading per coded bit (frame = sync + 2 x (payload_bits + 22) x this chips)
     sync_chips: int = 2048
     # recording whose spectrum the bed imitates (sender and receiver must agree); None = generic room tone
-    bed_path: Path | None = field(default_factory=lambda: os.environ.get("DSSS_BED_PATH") or None)
+    bed_path: Path | None = None
     gap_s: float = 0.0  # pause after each frame; 0 = frames back to back
     gap_fill: str = "noise"  # "noise" = data-free bed (sounds continuous) or "silence"
+    start_delay_s: float = 0.0  # delay before the first frame (filled like a gap); 0 = frame 1 starts at once
 
 
 class DsssScheme(BaseScheme):
@@ -68,6 +69,8 @@ class DsssScheme(BaseScheme):
         self.payload_bits = bits
         if self.options.gap_s < 0 or self.options.gap_fill not in ("noise", "silence"):
             raise ValueError("dsss gap_s must be >= 0 and gap_fill 'noise' or 'silence'")
+        if self.options.start_delay_s < 0:
+            raise ValueError("dsss start_delay_s must be >= 0")
 
     def embedder(self, payload: bytes) -> Embedder:
         return _DsssEmbedder(_to_bits(self.check_payload(payload)), self.options)
@@ -77,8 +80,10 @@ class DsssScheme(BaseScheme):
 
     def describe(self) -> str:
         gap = _gap_chips(self.options)
+        delay = self.options.start_delay_s
         return super().describe() + f"; frame {_frame_chips(self.options) / _FS:.2f}s" + (
-            f" + gap {gap / _FS:.2f}s ({self.options.gap_fill})" if gap else "")
+            f" + gap {gap / _FS:.2f}s ({self.options.gap_fill})" if gap else "") + (
+            f"; first frame after {delay:g}s" if delay else "")
 
 
 # --- payload coding ------------------------------------------------------------------------
@@ -193,8 +198,13 @@ def _shaping_filters(bed_path: Path | None, ntaps: int = 257) -> tuple[np.ndarra
     """(tx shaping FIR h, rx equalizer FIR g), both linear phase, `ntaps` long."""
     n = 2 * (ntaps - 1)
     f = np.fft.rfftfreq(n, 1 / _FS)
-    if bed_path and Path(bed_path).exists():
-        import soundfile as sf
+    if bed_path:
+        if not Path(bed_path).exists():
+            raise FileNotFoundError(f"dsss bed_path not found: {bed_path}")
+        try:
+            import soundfile as sf
+        except ImportError as e:
+            raise ImportError("dsss bed_path needs soundfile: pip install 'hap1-watermark[bed]'") from e
 
         bed, _ = sf.read(str(bed_path), dtype="float32", always_2d=True)
         bed = bed[:, 0]
@@ -228,6 +238,13 @@ def _gap_chips(o: DsssOptions) -> int:
     return int(round(o.gap_s * _FS))
 
 
+def _filler(o: DsssOptions, n: int) -> np.ndarray:
+    """Data-free chips for gaps and the start delay: their own PN (uncorrelated with sync/data), or zeros."""
+    if o.gap_fill == "silence":
+        return np.zeros(n, np.float32)
+    return np.random.default_rng(0x6A9).choice(np.array([-1.0, 1.0], np.float32), n)
+
+
 def _frame_chips(o: DsssOptions) -> int:
     return o.sync_chips + _n_coded(o.payload_bits) * o.chips_per_symbol
 
@@ -240,7 +257,11 @@ def _codes(o: DsssOptions) -> tuple[np.ndarray, np.ndarray]:
 
 
 # --- embedder ------------------------------------------------------------------------------
-class _DsssEmbedder(Embedder):
+class _DsssEmbedder(Embedder, EventSource):
+    """Emits EmbedEvents: "frame_start" when a frame's first chip goes out, and "frame" when its last
+    data chip has (start/end sample, payload, average bed and speech level, share boosted under speech).
+    Sample positions are chip positions; the shaping filter delays the audio by ~16 ms more."""
+
     sample_rate = _FS
 
     def __init__(self, payload_bits: np.ndarray, o: DsssOptions):
@@ -249,29 +270,56 @@ class _DsssEmbedder(Embedder):
         sym = codec.encode(payload_bits)
         frame = [sync, (data.reshape(codec.n_coded, -1) * sym[:, None]).ravel()]
         gap = _gap_chips(o)
-        if gap:  # filler uses its own PN, uncorrelated with sync and data codes
-            frame.append(np.random.default_rng(0x6A9).choice(np.array([-1.0, 1.0], np.float32), gap)
-                         if o.gap_fill == "noise" else np.zeros(gap, np.float32))
+        if gap:
+            frame.append(_filler(o, gap))
         self._chips = np.concatenate(frame)
+        self._pre = _filler(o, int(round(o.start_delay_s * _FS)))  # played once, before frame 1
+        self._pre_used = 0
         h, _ = _shaping_filters(o.bed_path)
         self._fir = _StreamFIR(h)
         self._unit = 1.0 / float(np.sqrt(np.sum(h**2)))  # shaped chips -> unit RMS
         self._o = o
         self._env = 10 ** (o.level_dbfs / 20)  # current bed RMS
         self._pos = 0
+        # transmission reporting
+        self._payload_hex = "0x" + np.packbits(payload_bits.astype(np.uint8)).tobytes().hex().upper()
+        self._frame_end = _frame_chips(o) % len(self._chips)  # chip position right after the last data chip
+        self._n_out = 0  # samples produced so far
+        self._frame_no = 0
+        self._frame_start: int | None = None  # sample index of the open frame's first chip
+        self._acc = np.zeros(4)  # sum bed^2, sum speech^2, samples, boosted samples
+        self._events: list[EmbedEvent] = []
 
     def process(self, audio: np.ndarray) -> np.ndarray:
         audio = audio.astype(np.float32)
-        return audio + self._bed(len(audio), audio)
+        bed, boosted, pos = self._bed(len(audio), audio)
+        self._track(pos, bed, audio, boosted)
+        return audio + bed
 
-    def _bed(self, n: int, speech: np.ndarray) -> np.ndarray:
-        """n samples of bed; with speech_margin_db set, its level follows the speech."""
-        idx = (self._pos + np.arange(n)) % len(self._chips)
-        self._pos = (self._pos + n) % len(self._chips)
-        y = self._fir(self._chips[idx]) * self._unit
+    def drain_events(self) -> list[EmbedEvent]:
+        events, self._events = self._events, []
+        return events
+
+    def _next_chips(self, n: int) -> tuple[np.ndarray, np.ndarray]:
+        """Next n chips (start-delay filler first, then the repeating frames), and each chip's
+        position in the frame period (-1 while still in the start delay)."""
+        k = min(n, len(self._pre) - self._pre_used)
+        pre = self._pre[self._pre_used:self._pre_used + k]
+        self._pre_used += k
+        idx = (self._pos + np.arange(n - k)) % len(self._chips)
+        self._pos = (self._pos + n - k) % len(self._chips)
+        if not k:
+            return self._chips[idx], idx
+        return np.concatenate([pre, self._chips[idx]]), np.concatenate([np.full(k, -1), idx])
+
+    def _bed(self, n: int, speech: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """n samples of bed, which samples were raised above the base level by the speech, and the
+        chip positions (see _next_chips)."""
+        chips, pos = self._next_chips(n)
+        y = self._fir(chips) * self._unit
         base = 10 ** (self._o.level_dbfs / 20)
         if self._o.speech_margin_db is None:
-            return y * base
+            return y * base, np.zeros(n, bool), pos
         # 10 ms envelope: fast attack, ~150 ms release, never below the base bed level
         gains = np.empty(n, np.float32)
         k = 10 ** (-self._o.speech_margin_db / 20)
@@ -279,7 +327,32 @@ class _DsssEmbedder(Embedder):
             target = max(base, k * float(np.sqrt(np.mean(speech[i:i + 80] ** 2))))
             self._env = target if target > self._env else max(target, self._env * 0.94)
             gains[i:i + 80] = self._env
-        return y * gains
+        return y * gains, gains > base, pos
+
+    def _track(self, pos: np.ndarray, bed: np.ndarray, speech: np.ndarray, boosted: np.ndarray) -> None:
+        """Split the block at frame boundaries, accumulate per-frame stats, emit events."""
+        n = len(bed)
+        cuts = sorted({0, n, *np.nonzero((pos == 0) | (pos == self._frame_end))[0].tolist()})
+        for a, b in zip(cuts, cuts[1:]):
+            if pos[a] == self._frame_end and self._frame_start is not None:
+                self._close_frame(self._n_out + a)
+            if pos[a] == 0:
+                self._frame_no += 1
+                self._frame_start = self._n_out + a
+                self._events.append(EmbedEvent("frame_start", self._frame_start,
+                                               {"frame": self._frame_no, "payload": self._payload_hex}))
+            if self._frame_start is not None:
+                self._acc += (np.sum(bed[a:b] ** 2), np.sum(speech[a:b] ** 2), b - a, np.sum(boosted[a:b]))
+        self._n_out += n
+
+    def _close_frame(self, end: int) -> None:
+        bed2, sp2, count, boost = self._acc
+        db = lambda e: round(10 * np.log10(e / max(count, 1) + 1e-20), 1)  # noqa: E731
+        self._events.append(EmbedEvent("frame", end, {
+            "frame": self._frame_no, "start_sample": self._frame_start, "end_sample": end,
+            "payload": self._payload_hex, "bed_dbfs": db(bed2), "speech_dbfs": db(sp2),
+            "boosted": round(float(boost / max(count, 1)), 3)}))
+        self._frame_start, self._acc = None, np.zeros(4)
 
 
 # --- detector ------------------------------------------------------------------------------

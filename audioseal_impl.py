@@ -1,4 +1,6 @@
-"""AudioSeal scheme (Meta, base 16-bit model) behind the watermark SPI.
+"""AudioSeal scheme (Meta, base 16-bit model) behind the hap1_watermark SPI.
+
+Not part of the published package (it needs torch); the testbeds register it as "audioseal".
 
 Embedder: the base generator applied block by block with past context and a short lookahead
 (the "streaming" checkpoint is not used: its watermark doesn't survive 8 kHz telephony).
@@ -19,8 +21,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..base import BaseScheme
-from ..spi import Detection, Detector, Embedder
+from hap1_watermark.base import BaseScheme
+from hap1_watermark.spi import Detection, Detector, Embedder
 
 SR = 16000
 FRAME = 320  # 8*5*4*2: AudioSeal encoder stride
