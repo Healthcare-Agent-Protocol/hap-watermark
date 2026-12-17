@@ -369,6 +369,7 @@ class _DsssDetector(Detector):
         self._codec = _codec(o.payload_bits)
         self._n = self._codec.n_coded
         self._sync, data = _codes(o)
+        self._sync_fft: np.ndarray | None = None
         self._data = data.reshape(self._n, o.chips_per_symbol)
         _, g = _shaping_filters(o.bed_path)
         self._eq_fir = _StreamFIR(g)
@@ -405,7 +406,13 @@ class _DsssDetector(Detector):
         if len(seg) < Ls + 2 * _PACKET:
             return None
         n = 1 << int(np.ceil(np.log2(len(seg) + Ls)))
-        corr = np.fft.irfft(np.fft.rfft(seg, n) * np.conj(np.fft.rfft(self._sync, n)), n)[: len(seg) - Ls + 1]
+        # The sync sequence is fixed for this detector. Keep the original FFT length.
+        sync_fft = self._sync_fft
+        if sync_fft is None or sync_fft.size != n // 2 + 1:
+            sync_fft = np.conj(np.fft.rfft(self._sync, n))
+            if n <= 8192:  # Avoid retaining large transforms for one-off bulk pushes.
+                self._sync_fft = sync_fft
+        corr = np.fft.irfft(np.fft.rfft(seg, n) * sync_fft, n)[: len(seg) - Ls + 1]
         e = np.concatenate([[0.0], np.cumsum(seg.astype(np.float64) ** 2)])
         # floor at ~-100 dB RMS so digital silence (pre-roll, PCMU zero) can't divide rounding noise by ~0
         energy = np.sqrt(np.maximum(e[Ls:] - e[:-Ls], Ls * 1e-10))

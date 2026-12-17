@@ -184,3 +184,30 @@ def test_readme_quick_start_runs():
         pytest.skip("README not available")
     code = re.search(r"## Quick start\s+```python\n(.*?)```", readme.read_text(), re.S).group(1)
     exec(compile(code, "README quick start", "exec"), {})
+
+
+def test_sync_fft_reuse_and_length_changes():
+    detector = create(sync_chips=1024).detector()
+    silence = np.zeros(1600, np.float32)
+    assert detector.push(silence) is None
+    first = detector._sync_fft
+    np.testing.assert_array_equal(first, np.conj(np.fft.rfft(detector._sync, 4096)))
+    assert detector.push(silence) is None
+    assert detector._sync_fft is first
+    assert detector.push(np.zeros(4000, np.float32)) is None
+    second = detector._sync_fft
+    np.testing.assert_array_equal(second, np.conj(np.fft.rfft(detector._sync, 8192)))
+    assert detector.push(np.zeros(10000, np.float32)) is None
+    assert detector._sync_fft is second
+
+
+@pytest.mark.parametrize("invert", [False, True])
+def test_cached_sync_survives_bulk_input(invert):
+    scheme = create()
+    detector = scheme.detector()
+    for _ in range(40):
+        assert detector.push(np.zeros(PACKET, np.float32)) is None
+    tx, _ = embed(scheme, PAYLOAD, np.zeros(4 * FS, np.float32))
+    result = detector.push(-tx if invert else tx)
+    assert result is not None and result.verified and result.payload == PAYLOAD
+    assert result.at_sample == 40 * PACKET + len(tx)
