@@ -1,6 +1,6 @@
 """Factory: registry of scheme implementations, options parsing, and the default factory.
 
-    from watermark.factory import default_factory, parse_opts
+    from hap1_watermark.factory import default_factory, parse_opts
     scheme = default_factory.create("dsss", parse_opts(["level_dbfs=-57"]))
 """
 

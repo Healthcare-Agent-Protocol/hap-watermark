@@ -7,7 +7,7 @@
 
 Each trial: TX = embedder(bot speech, or zeros while the bot is silent) -> channel -> detector,
 in 20 ms packets at the 8 kHz telephony rate (schemes with another native rate run through
-watermark.at_rate). The channel models what we measured on Telnyx calls (unknown sub-packet offset,
+hap1_watermark.at_rate). The channel models what we measured on Telnyx calls (unknown sub-packet offset,
 whole-packet jitter-buffer insertions/drops) plus the risks still open.
 """
 
@@ -17,13 +17,25 @@ import time
 import numpy as np
 import soxr
 
-import watermark
-from watermark.factory import parse_opts
-from watermark.util import payload_from_hex, payload_hex
+import os
+
+import hap1_watermark
+from hap1_watermark.factory import parse_opts
+from hap1_watermark.util import payload_from_hex, payload_hex
 from audio_io import pcmu_roundtrip, speech_source
 
 FS = 8000
 PACKET = 160
+
+# AudioSeal isn't part of the published package (it needs torch); the testbeds add it from this repo
+hap1_watermark.default_factory.register("audioseal", "audioseal_impl:AudioSealScheme")
+
+
+def with_env_defaults(scheme: str, opts: dict[str, str]) -> dict[str, str]:
+    """Testbed convenience: DSSS_BED_PATH, if set, is the default dsss bed_path (the library reads no env)."""
+    if scheme == "dsss" and "bed_path" not in opts and os.environ.get("DSSS_BED_PATH"):
+        opts = {**opts, "bed_path": os.environ["DSSS_BED_PATH"]}
+    return opts
 
 
 def _phrases(speech: np.ndarray) -> list[np.ndarray]:
@@ -127,15 +139,15 @@ SCENARIOS = [
 ]
 
 
-def run_trial(scheme: watermark.Scheme, payload: bytes, sc: dict, n: int, speech: np.ndarray, seed: int):
+def run_trial(scheme: hap1_watermark.Scheme, payload: bytes, sc: dict, n: int, speech: np.ndarray, seed: int):
     rng = np.random.default_rng(seed)
     sp = speech_track(n, sc.get("speech_duty", 0), rng, speech)
-    emb = watermark.at_rate(scheme.embedder(payload), FS, scheme)
+    emb = hap1_watermark.at_rate(scheme.embedder(payload), FS, scheme)
     t0 = time.perf_counter()
     tx = np.concatenate([emb.process(sp[i:i + PACKET]) for i in range(0, n - PACKET + 1, PACKET)])
     t_emb = time.perf_counter() - t0
     rx = channel(tx, sc, rng)
-    det = watermark.at_rate(scheme.detector(), FS, scheme)
+    det = hap1_watermark.at_rate(scheme.detector(), FS, scheme)
     t0, r = time.perf_counter(), None
     for i in range(0, len(rx) - PACKET + 1, PACKET):
         r = det.push(rx[i:i + PACKET])
@@ -145,7 +157,7 @@ def run_trial(scheme: watermark.Scheme, payload: bytes, sc: dict, n: int, speech
 
 
 def run(args):
-    scheme = watermark.default_factory.create(args.scheme, parse_opts(args.opt))
+    scheme = hap1_watermark.default_factory.create(args.scheme, with_env_defaults(args.scheme, parse_opts(args.opt)))
     payload = payload_from_hex(scheme, args.payload)
     speech = speech_source(args.speech, FS)
     n = int(args.seconds * FS)
@@ -190,8 +202,8 @@ def main():
     p.add_argument("--list-schemes", action="store_true")
     args = p.parse_args()
     if args.list_schemes:
-        for name in watermark.default_factory.names():
-            print(watermark.default_factory.create(name).describe())
+        for name in hap1_watermark.default_factory.names():
+            print(hap1_watermark.default_factory.create(name).describe())
         return
     run(args)
 

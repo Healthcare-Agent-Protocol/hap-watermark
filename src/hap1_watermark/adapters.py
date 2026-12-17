@@ -7,7 +7,7 @@ import dataclasses
 import numpy as np
 import soxr
 
-from .spi import Detection, Detector, Embedder, Scheme
+from .spi import Detection, Detector, EmbedEvent, Embedder, EventSource, Scheme
 
 PREFILL_S = 0.3  # output buffer that absorbs soxr's bursty streaming output (bursts up to ~0.2 s)
 
@@ -27,7 +27,7 @@ def at_rate(obj: Embedder | Detector, rate: int, scheme: Scheme | None = None) -
     return ResampledDetector(obj, rate)
 
 
-class ResampledEmbedder(Embedder):
+class ResampledEmbedder(Embedder, EventSource):
     def __init__(self, inner: Embedder, rate: int, frame_samples: int = 1):
         self.inner, self.sample_rate = inner, rate
         self.up = soxr.ResampleStream(rate, inner.sample_rate, 1, dtype="float32")
@@ -38,6 +38,14 @@ class ResampledEmbedder(Embedder):
         self.fifo = np.zeros(prefill, np.float32)
         self.latency = prefill + round(inner.latency * rate / inner.sample_rate)
         self.underruns = 0
+
+    def drain_events(self) -> list[EmbedEvent]:
+        """The inner embedder's events, with sample positions mapped to this rate (incl. buffering delay)."""
+        if not isinstance(self.inner, EventSource):
+            return []
+        ratio = self.sample_rate / self.inner.sample_rate
+        prefill = self.latency - round(self.inner.latency * ratio)
+        return [dataclasses.replace(e, at_sample=round(e.at_sample * ratio) + prefill) for e in self.inner.drain_events()]
 
     def process(self, audio: np.ndarray) -> np.ndarray:
         n = len(audio)

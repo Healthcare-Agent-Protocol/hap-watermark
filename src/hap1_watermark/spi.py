@@ -12,8 +12,8 @@ rate) and tunable `Options`. It creates:
 
 All audio is mono float32 in [-1, 1], in blocks of any length, at the object's `sample_rate`.
 
-Implementations live in `watermark.impls`, usually extend `watermark.base.BaseScheme`, and are registered
-with a `watermark.factory.SchemeFactory`. Utilities live in `watermark.util` and `watermark.adapters`.
+Implementations live in `hap1_watermark.impls`, usually extend `hap1_watermark.base.BaseScheme`, and are registered
+with a `hap1_watermark.factory.SchemeFactory`. Utilities live in `hap1_watermark.util` and `hap1_watermark.adapters`.
 """
 
 from __future__ import annotations
@@ -41,6 +41,21 @@ class Embedder(ABC):
     @abstractmethod
     def process(self, audio: np.ndarray) -> np.ndarray:
         """Watermark the next block of the outgoing stream; returns len(audio) samples."""
+
+
+@dataclass(frozen=True)
+class EmbedEvent:
+    kind: str  # scheme-defined, e.g. "frame_start" / "frame" (a frame fully transmitted)
+    at_sample: int  # embedder output sample index (its own sample rate) where the event happened
+    info: dict[str, Any] = field(default_factory=dict)  # scheme-specific details
+
+
+class EventSource(ABC):
+    """Optional: implemented by embedders that report what they transmit (e.g. one event per frame)."""
+
+    @abstractmethod
+    def drain_events(self) -> list[EmbedEvent]:
+        """Events since the last call, oldest first."""
 
 
 class Detector(ABC):

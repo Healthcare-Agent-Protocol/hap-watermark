@@ -3,6 +3,7 @@ streams; no real call. The fake network adds 3 packets of delay, a 43-sample sub
 (as measured on Telnyx) and drops one packet.
 
     uv run python loopback_test.py --testbed [testbed_pstn args, e.g. --scheme dsss --duration 10]
+    uv run python loopback_test.py --testbed --send-only --speech say --speech-duty 1   # fake external detector
     uv run python loopback_test.py [--duration 10]          # legacy AudioSeal demo (pstn.py)
 """
 import asyncio, base64, json, os, sys, time
@@ -40,7 +41,32 @@ async def post_webhook(event, payload, bad_sig=False):
                           headers={"telnyx-signature-ed25519": sig, "telnyx-timestamp": ts}) as r:
             return r.status
 
+async def fake_remote_detector(demo):
+    """--send-only: play the external detector service: decode what we send (re-arming after each
+    decode) and send audio back, until the client hangs up."""
+    import numpy as np
+    import hap1_watermark
+    from audio_io import pcmu_decode, pcmu_encode
+    from hap1_watermark.util import payload_hex
+    det = hap1_watermark.at_rate(demo.scheme.detector(), 8000, demo.scheme)
+    tone = pcmu_encode(0.05 * np.sin(2 * np.pi * 440 * np.arange(160) / 8000)).tobytes()  # far-end audio
+    n = 0
+    async with aiohttp.ClientSession() as s:
+        tx = await s.ws_connect("ws://127.0.0.1:8799/ws/tx")
+        await tx.send_str(json.dumps({"event": "start", "start": {"media_format": {"encoding": "PCMU", "sample_rate": 8000, "channels": 1}}}))
+        async for m in tx:
+            pkt = base64.b64decode(json.loads(m.data)["media"]["payload"])
+            n += 1
+            await tx.send_str(json.dumps({"event": "media", "media": {"track": "inbound", "payload": base64.b64encode(tone).decode()}}))
+            r = det.push(pcmu_decode(np.frombuffer(pkt, np.uint8)))
+            if r is not None:  # report, re-arm and keep listening until the client hangs up
+                print(f"\n[fake detector] decoded {payload_hex(r.payload)} at {n * 0.02:.1f}s of received audio "
+                      f"(verified={r.verified}, {r.info})")
+                det = hap1_watermark.at_rate(demo.scheme.detector(), 8000, demo.scheme)
+
 async def relay(demo):
+    if getattr(demo.args, "send_only", False):
+        return await fake_remote_detector(demo)
     await asyncio.sleep(0.5)
     print("bad-signature webhook ->", await post_webhook("call.initiated", {}, bad_sig=True))
     await post_webhook("call.initiated", {"call_control_id": "rx-1", "direction": "incoming",

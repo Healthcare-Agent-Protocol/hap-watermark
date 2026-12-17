@@ -1,14 +1,57 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
 [project]
-name = "watermarking-demo"
+name = "hap1-watermark"
 version = "0.1.0"
-description = "AudioSeal watermarking demo"
+description = "Telephony-robust DSSS audio watermarking (64/128-bit payloads over 8 kHz phone calls) behind a pluggable embedder/detector SPI"
 readme = "README.md"
-requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Superbill, Inc." }]
+keywords = ["watermark", "audio", "telephony", "dsss", "spread-spectrum", "pstn", "g711"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Communications :: Telephony",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Typing :: Typed",
+]
 dependencies = [
+    "numpy>=1.24",
+    "soxr>=0.3",
+]
+
+[project.optional-dependencies]
+# shape the DSSS bed like a reference recording (DsssOptions.bed_path)
+bed = ["soundfile>=0.12"]
+
+[project.urls]
+Repository = "https://github.com/Healthcare-Agent-Protocol/hap1-watermark"
+Issues = "https://github.com/Healthcare-Agent-Protocol/hap1-watermark/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hap1_watermark"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/hap1_watermark", "tests", "LICENSE", "README.md", "pyproject.toml"]
+
+[dependency-groups]
+# what CI needs to run the tests (no torch)
+test = ["pytest>=8"]
+# repo-only: tests, testbeds (Telnyx calls, audio devices), the AudioSeal comparison scheme
+dev = [
+    { include-group = "test" },
+    "soundfile>=0.14.0",
     "aiohttp>=3.14.5",
-    "audioseal>=0.2.1",
     "cryptography>=50.0.2",
     "sounddevice>=0.5.6",
-    "soundfile>=0.14.0",
-    "soxr>=1.1.0",
+    "audioseal>=0.2.1",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

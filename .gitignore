@@ -12,3 +12,4 @@ wheels/
 # test outputs
 *.wav
 loopback_out/
+test.log
