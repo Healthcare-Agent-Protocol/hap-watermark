@@ -33,9 +33,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-import hap1_watermark
-from hap1_watermark.factory import parse_opts
-from hap1_watermark.util import payload_from_hex, payload_hex
+import hap_watermark
+from hap_watermark.factory import parse_opts
+from hap_watermark.util import payload_from_hex, payload_hex
 from audio_io import pcmu_decode, pcmu_encode, speech_source
 from telnyx_call import PACKET, PCMU_SR, TelnyxCall, add_call_args, check_call_env, log
 from testbed_local import speech_track, with_env_defaults
@@ -69,9 +69,9 @@ class Delay:
 class WatermarkCall(TelnyxCall):
     def __init__(self, args: argparse.Namespace):
         super().__init__(args)
-        self.scheme = hap1_watermark.default_factory.create(args.scheme, scheme_options(args))
+        self.scheme = hap_watermark.default_factory.create(args.scheme, scheme_options(args))
         self.payload = payload_from_hex(self.scheme, args.payload)
-        self.embedder = hap1_watermark.at_rate(self.scheme.embedder(self.payload), FS, self.scheme)
+        self.embedder = hap_watermark.at_rate(self.scheme.embedder(self.payload), FS, self.scheme)
         self.dry_delay = Delay(self.embedder.latency)
         n = int((args.duration + 10) * FS)
         if args.speech:
@@ -89,7 +89,7 @@ class WatermarkCall(TelnyxCall):
         self.play_q: queue.Queue = queue.Queue()
         self.playing = False
         self.rx_q: queue.Queue = queue.Queue()  # received audio for the detector thread
-        self.detector = hap1_watermark.at_rate(self.scheme.detector(), FS, self.scheme)
+        self.detector = hap_watermark.at_rate(self.scheme.detector(), FS, self.scheme)
         self.rx_samples = 0  # received so far (RX timeline)
         self.det_samples = 0  # fed to the detector so far
         self.armed_at = 0  # det_samples when the current detector started
@@ -141,7 +141,7 @@ class WatermarkCall(TelnyxCall):
 
     def report_tx_events(self):
         """Log each frame the embedder reports as fully transmitted (sender timeline + wall clock)."""
-        if not isinstance(self.embedder, hap1_watermark.EventSource):
+        if not isinstance(self.embedder, hap_watermark.EventSource):
             return
         for e in self.embedder.drain_events():
             if e.kind == "frame_start":
@@ -225,10 +225,10 @@ class WatermarkCall(TelnyxCall):
             r = self.detector.push(x)
             if r is not None:
                 self.report(r)
-                self.detector = hap1_watermark.at_rate(self.scheme.detector(), FS, self.scheme)  # re-arm
+                self.detector = hap_watermark.at_rate(self.scheme.detector(), FS, self.scheme)  # re-arm
                 self.armed_at = self.det_samples
 
-    def report(self, r: hap1_watermark.Detection):
+    def report(self, r: hap_watermark.Detection):
         ok = r.payload == self.payload
         took = r.at_sample / FS
         self.stats["decodes"] += ok
@@ -352,7 +352,7 @@ def scheme_options(args: argparse.Namespace) -> dict[str, str]:
 
 def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--scheme", default="dsss", help=f"watermark scheme: {', '.join(hap1_watermark.default_factory.names())}")
+    p.add_argument("--scheme", default="dsss", help=f"watermark scheme: {', '.join(hap_watermark.default_factory.names())}")
     p.add_argument("--opt", action="append", metavar="KEY=VALUE", help="scheme option (repeatable)")
     p.add_argument("--payload", help="hex payload (default: a fixed pattern of the scheme's size)")
     p.add_argument("--wm", "--bed", dest="wm", choices=("on", "off", "toggle"), default="on",

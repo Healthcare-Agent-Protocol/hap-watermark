@@ -6,10 +6,10 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-import hap1_watermark
-from hap1_watermark import BaseScheme, Detection, Detector, Embedder, SchemeFactory, spi
-from hap1_watermark.factory import parse_opts
-from hap1_watermark.util import payload_from_hex, payload_hex
+import hap_watermark
+from hap_watermark import BaseScheme, Detection, Detector, Embedder, SchemeFactory, spi
+from hap_watermark.factory import parse_opts
+from hap_watermark.util import payload_from_hex, payload_hex
 
 
 def test_spi_module_is_interfaces_only():
@@ -20,11 +20,11 @@ def test_spi_module_is_interfaces_only():
 
 
 def test_version_is_set():
-    assert hap1_watermark.__version__
+    assert hap_watermark.__version__
 
 
 def test_default_factory_has_dsss():
-    assert "dsss" in hap1_watermark.default_factory.names()
+    assert "dsss" in hap_watermark.default_factory.names()
 
 
 def test_factory_errors():
@@ -41,7 +41,7 @@ def test_factory_errors():
 
 
 def test_option_coercion():
-    s = hap1_watermark.default_factory.create("dsss", parse_opts(["payload_bits=128", "level_dbfs=-50",
+    s = hap_watermark.default_factory.create("dsss", parse_opts(["payload_bits=128", "level_dbfs=-50",
                                                                    "speech_margin_db=none", "gap_fill=silence"]))
     o = s.options
     assert (o.payload_bits, o.level_dbfs, o.speech_margin_db, o.gap_fill) == (128, -50.0, None, "silence")
@@ -53,7 +53,7 @@ def test_parse_opts_rejects_bad_pairs():
 
 
 def test_payload_helpers():
-    s = hap1_watermark.default_factory.create("dsss")
+    s = hap_watermark.default_factory.create("dsss")
     assert payload_from_hex(s, None) == bytes.fromhex("0123456789ABCDEF")
     assert payload_from_hex(s, "0xff") == bytes(7) + b"\xff"
     assert payload_hex(b"\x01\xab") == "0x01AB"

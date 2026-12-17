@@ -12,8 +12,8 @@ rate) and tunable `Options`. It creates:
 
 All audio is mono float32 in [-1, 1], in blocks of any length, at the object's `sample_rate`.
 
-Implementations live in `hap1_watermark.impls`, usually extend `hap1_watermark.base.BaseScheme`, and are registered
-with a `hap1_watermark.factory.SchemeFactory`. Utilities live in `hap1_watermark.util` and `hap1_watermark.adapters`.
+Implementations live in `hap_watermark.impls`, usually extend `hap_watermark.base.BaseScheme`, and are registered
+with a `hap_watermark.factory.SchemeFactory`. Utilities live in `hap_watermark.util` and `hap_watermark.adapters`.
 """
 
 from __future__ import annotations

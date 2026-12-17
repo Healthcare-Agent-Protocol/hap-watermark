@@ -794,7 +794,7 @@ wheels = [
 ]
 
 [[package]]
-name = "hap1-watermark"
+name = "hap-watermark"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import hap1_watermark
-from hap1_watermark.impls import dsss as _dsss
+import hap_watermark
+from hap_watermark.impls import dsss as _dsss
 
 FS, PACKET = 8000, 160
 PAYLOAD = bytes.fromhex("0123456789ABCDEF")
@@ -62,7 +62,7 @@ def phone_channel(x: np.ndarray, seed: int = 1, invert: bool = False) -> np.ndar
 
 
 def create(**opts):
-    return hap1_watermark.default_factory.create("dsss", {k: str(v) for k, v in opts.items()})
+    return hap_watermark.default_factory.create("dsss", {k: str(v) for k, v in opts.items()})
 
 
 # --- coding --------------------------------------------------------------------------------
@@ -120,8 +120,8 @@ def test_roundtrip_128_bit_payload():
 
 def test_roundtrip_at_another_pipeline_rate():
     s = create()
-    emb = hap1_watermark.at_rate(s.embedder(PAYLOAD), 16000, s)
-    det = hap1_watermark.at_rate(s.detector(), 16000, s)
+    emb = hap_watermark.at_rate(s.embedder(PAYLOAD), 16000, s)
+    det = hap_watermark.at_rate(s.detector(), 16000, s)
     tx = np.concatenate([emb.process(np.zeros(320, np.float32)) for _ in range(16000 * 8 // 320)])
     r = None
     for i in range(0, len(tx), 320):
