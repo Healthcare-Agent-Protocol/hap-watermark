@@ -1,21 +1,21 @@
-# hap1-watermark
+# hap-watermark
 
-Audio watermarking that survives phone calls. `hap1-watermark` embeds a 64-bit (or 128-bit) payload in an outgoing 8 kHz call and recovers it from the received audio, even after G.711 (PCMU), jitter buffers that insert or drop packets, clock drift, gain changes and an unknown start offset. It works whether or not anyone is speaking. The embedder and detector are streaming, real-time and CPU-cheap (about 1 ms of CPU per second of audio), and need nothing but numpy.
+Audio watermarking that survives phone calls. `hap-watermark` embeds a 64-bit (or 128-bit) payload in an outgoing 8 kHz call and recovers it from the received audio, even after G.711 (PCMU), jitter buffers that insert or drop packets, clock drift, gain changes and an unknown start offset. It works whether or not anyone is speaking. The embedder and detector are streaming, real-time and CPU-cheap (about 1 ms of CPU per second of audio), and need nothing but numpy.
 
 The DSSS scheme sits behind a small embedder/detector interface (SPI), so other watermarking schemes can be plugged into the same pipeline.
 
 ## Install
 
-    pip install hap1-watermark
-    pip install 'hap1-watermark[bed]'    # optional: shape the bed like a reference recording
+    pip install hap-watermark
+    pip install 'hap-watermark[bed]'    # optional: shape the bed like a reference recording
 
 ## Quick start
 
 ```python
 import numpy as np
-import hap1_watermark
+import hap_watermark
 
-scheme = hap1_watermark.default_factory.create("dsss", {"speech_margin_db": "20"})
+scheme = hap_watermark.default_factory.create("dsss", {"speech_margin_db": "20"})
 payload = bytes.fromhex("0123456789ABCDEF")            # 64 bits
 
 # sender: watermark the outgoing audio, block by block (8 kHz mono float32; zeros while silent)
@@ -31,7 +31,7 @@ for i in range(0, len(sent), 160):
         break
 ```
 
-For a pipeline at another sample rate, wrap the embedder or detector with `hap1_watermark.at_rate(obj, rate, scheme)`.
+For a pipeline at another sample rate, wrap the embedder or detector with `hap_watermark.at_rate(obj, rate, scheme)`.
 
 ## How DSSS works
 
@@ -65,7 +65,7 @@ Embedders that implement `EventSource` report what they transmit. DSSS emits a `
 
 ```python
 from dataclasses import dataclass
-from hap1_watermark import BaseScheme, Detector, Embedder, default_factory
+from hap_watermark import BaseScheme, Detector, Embedder, default_factory
 
 @dataclass
 class MyOptions:
@@ -84,7 +84,7 @@ default_factory.register("mine", MyScheme)      # or "package.module:MyScheme" f
 scheme = default_factory.create("mine", {"strength": "2"})
 ```
 
-`Embedder.process(block) -> block` returns the same number of samples with the watermark applied. `Detector.push(block) -> Detection | None` returns a result once, when it has decided. `hap1_watermark.spi` contains only these interfaces; `BaseScheme` is an optional base class.
+`Embedder.process(block) -> block` returns the same number of samples with the watermark applied. `Detector.push(block) -> Detection | None` returns a result once, when it has decided. `hap_watermark.spi` contains only these interfaces; `BaseScheme` is an optional base class.
 
 ## Limitations
 
@@ -94,11 +94,11 @@ scheme = default_factory.create("mine", {"strength": "2"})
 
 ## Development
 
-The repository also contains testbeds (a simulated phone channel, and real calls over Telnyx) and an AudioSeal comparison scheme. They're not part of the package. See [docs/testbeds.md](https://github.com/Healthcare-Agent-Protocol/hap1-watermark/blob/main/docs/testbeds.md).
+The repository also contains testbeds (a simulated phone channel, and real calls over Telnyx) and an AudioSeal comparison scheme. They're not part of the package. See [docs/testbeds.md](https://github.com/Healthcare-Agent-Protocol/hap-watermark/blob/main/docs/testbeds.md).
 
     uv sync
     uv run pytest
 
 ## License
 
-Apache-2.0. See [LICENSE](https://github.com/Healthcare-Agent-Protocol/hap1-watermark/blob/main/LICENSE).
+Apache-2.0. See [LICENSE](https://github.com/Healthcare-Agent-Protocol/hap-watermark/blob/main/LICENSE).

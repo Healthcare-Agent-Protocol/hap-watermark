@@ -45,10 +45,10 @@ async def fake_remote_detector(demo):
     """--send-only: play the external detector service: decode what we send (re-arming after each
     decode) and send audio back, until the client hangs up."""
     import numpy as np
-    import hap1_watermark
+    import hap_watermark
     from audio_io import pcmu_decode, pcmu_encode
-    from hap1_watermark.util import payload_hex
-    det = hap1_watermark.at_rate(demo.scheme.detector(), 8000, demo.scheme)
+    from hap_watermark.util import payload_hex
+    det = hap_watermark.at_rate(demo.scheme.detector(), 8000, demo.scheme)
     tone = pcmu_encode(0.05 * np.sin(2 * np.pi * 440 * np.arange(160) / 8000)).tobytes()  # far-end audio
     n = 0
     async with aiohttp.ClientSession() as s:
@@ -62,7 +62,7 @@ async def fake_remote_detector(demo):
             if r is not None:  # report, re-arm and keep listening until the client hangs up
                 print(f"\n[fake detector] decoded {payload_hex(r.payload)} at {n * 0.02:.1f}s of received audio "
                       f"(verified={r.verified}, {r.info})")
-                det = hap1_watermark.at_rate(demo.scheme.detector(), 8000, demo.scheme)
+                det = hap_watermark.at_rate(demo.scheme.detector(), 8000, demo.scheme)
 
 async def relay(demo):
     if getattr(demo.args, "send_only", False):

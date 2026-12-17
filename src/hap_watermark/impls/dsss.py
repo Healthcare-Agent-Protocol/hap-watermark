@@ -204,7 +204,7 @@ def _shaping_filters(bed_path: Path | None, ntaps: int = 257) -> tuple[np.ndarra
         try:
             import soundfile as sf
         except ImportError as e:
-            raise ImportError("dsss bed_path needs soundfile: pip install 'hap1-watermark[bed]'") from e
+            raise ImportError("dsss bed_path needs soundfile: pip install 'hap-watermark[bed]'") from e
 
         bed, _ = sf.read(str(bed_path), dtype="float32", always_2d=True)
         bed = bed[:, 0]

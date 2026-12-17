@@ -4,22 +4,22 @@ This is the repository-only part of the project: local and real-call (Telnyx) te
 
 Pluggable audio watermarking for phone calls. There are two schemes behind one SPI: Meta's AudioSeal and a DSSS "bed". Testbeds run either one through a simulated channel or a real Telnyx PSTN call.
 
-## Watermark SPI (`src/hap1_watermark/`)
+## Watermark SPI (`src/hap_watermark/`)
 
 | module | contents |
 |---|---|
-| `src/hap1_watermark/spi.py` | **Interfaces only.** `Scheme` declares `name`, `Options` (a dataclass), `payload_bits`, `sample_rate`, `frame_samples`, `embedder(payload)`, `detector()` and `describe()`. `Embedder.process(block) -> block` is the sender side; `Detector.push(block) -> Detection or None` is the receiver side. `Detection` is the `payload`, `confidence`, `at_sample`, `verified`, `info` record. |
-| `src/hap1_watermark/factory/` | **All factory code.** `scheme_factory.py` has `SchemeFactory`: `register(name, Class or "module:Class")`, `names()`, `create(name, options)`. `options.py` has `parse_opts` and the conversion from `--opt` strings to the `Options` dataclass. `builtins.py` lists the built-in implementations. The package exports `default_factory`, which has them registered. |
-| `src/hap1_watermark/base.py` | `BaseScheme`: an optional base for implementations. It stores the options, checks payload size, and implements `describe()`. |
-| `src/hap1_watermark/adapters.py` | `at_rate(obj, rate, scheme)` runs a scheme at a different pipeline rate. It keeps every added delay a whole number of the scheme's frames. |
-| `src/hap1_watermark/util.py` | Payload helpers: `payload_from_hex`, `payload_hex`. |
-| `src/hap1_watermark/impls/` | **Implementations,** one module per scheme. `src/hap1_watermark/impls/<name>.py` defines `<Name>Scheme` (registered as `"<name>"`) and `<Name>Options`. The embedder and detector classes are private. |
+| `src/hap_watermark/spi.py` | **Interfaces only.** `Scheme` declares `name`, `Options` (a dataclass), `payload_bits`, `sample_rate`, `frame_samples`, `embedder(payload)`, `detector()` and `describe()`. `Embedder.process(block) -> block` is the sender side; `Detector.push(block) -> Detection or None` is the receiver side. `Detection` is the `payload`, `confidence`, `at_sample`, `verified`, `info` record. |
+| `src/hap_watermark/factory/` | **All factory code.** `scheme_factory.py` has `SchemeFactory`: `register(name, Class or "module:Class")`, `names()`, `create(name, options)`. `options.py` has `parse_opts` and the conversion from `--opt` strings to the `Options` dataclass. `builtins.py` lists the built-in implementations. The package exports `default_factory`, which has them registered. |
+| `src/hap_watermark/base.py` | `BaseScheme`: an optional base for implementations. It stores the options, checks payload size, and implements `describe()`. |
+| `src/hap_watermark/adapters.py` | `at_rate(obj, rate, scheme)` runs a scheme at a different pipeline rate. It keeps every added delay a whole number of the scheme's frames. |
+| `src/hap_watermark/util.py` | Payload helpers: `payload_from_hex`, `payload_hex`. |
+| `src/hap_watermark/impls/` | **Implementations,** one module per scheme. `src/hap_watermark/impls/<name>.py` defines `<Name>Scheme` (registered as `"<name>"`) and `<Name>Options`. The embedder and detector classes are private. |
 
 Built-in schemes:
-- **`dsss`** (`src/hap1_watermark/impls/dsss.py`): a 64-bit payload by default (`--opt payload_bits=128` for 128 bits; any multiple of 8 up to 256) in a spread-spectrum room-tone bed, with the modem included. It finds sync by itself and verifies with CRC-16 (`verified=True`). Runs at 8 kHz.
-- **`audioseal`** (`src/hap1_watermark/impls/audioseal.py`): a 16-bit payload carried by the speech itself (base AudioSeal model, streamed block by block). The detector needs the 320-sample grid (`grid_offset`, 86 on the Telnyx route). There's no checksum, so it reports after `confirm` agreeing windows (`verified=False`). Runs at 16 kHz.
+- **`dsss`** (`src/hap_watermark/impls/dsss.py`): a 64-bit payload by default (`--opt payload_bits=128` for 128 bits; any multiple of 8 up to 256) in a spread-spectrum room-tone bed, with the modem included. It finds sync by itself and verifies with CRC-16 (`verified=True`). Runs at 8 kHz.
+- **`audioseal`** (`audioseal_impl.py`, repo only: not in the published package, registered by the testbeds): a 16-bit payload carried by the speech itself (base AudioSeal model, streamed block by block). The detector needs the 320-sample grid (`grid_offset`, 86 on the Telnyx route). There's no checksum, so it reports after `confirm` agreeing windows (`verified=False`). Runs at 16 kHz.
 
-To add a scheme, put `MyScheme(BaseScheme)` in `src/hap1_watermark/impls/mine.py` and add `"mine": "hap1_watermark.impls.mine:MyScheme"` to `BUILTIN_IMPLS` in `src/hap1_watermark/factory/builtins.py`. Alternatively call `hap1_watermark.default_factory.register("mine", MyScheme)` at runtime. Both testbeds then accept `--scheme mine`. Schemes are imported only when used, so `dsss` never loads torch.
+To add a scheme, put `MyScheme(BaseScheme)` in `src/hap_watermark/impls/mine.py` and add `"mine": "hap_watermark.impls.mine:MyScheme"` to `BUILTIN_IMPLS` in `src/hap_watermark/factory/builtins.py`. Alternatively call `hap_watermark.default_factory.register("mine", MyScheme)` at runtime. Both testbeds then accept `--scheme mine`. Schemes are imported only when used, so `dsss` never loads torch.
 
 ## Testbeds
 
@@ -126,7 +126,7 @@ After the call, the summary measures the real TX→RX channel delay by cross-cor
 
 ## Bed watermark: 64-bit payload with built-in sync (no per-provider offsets)
 
-`src/hap1_watermark/impls/dsss.py` carries a 64-bit payload in a designed room-tone "bed": spread-spectrum noise shaped like room tone (a reference recording's spectrum via `DSSS_BED_PATH`, else a generic shape), at −57 dBFS by default (`level_dbfs`; the earlier results below were measured at −47). It doesn't depend on the bot speaking, and it needs no GPU.
+`src/hap_watermark/impls/dsss.py` carries a 64-bit payload in a designed room-tone "bed": spread-spectrum noise shaped like room tone (a reference recording's spectrum via `DSSS_BED_PATH`, else a generic shape), at −57 dBFS by default (`level_dbfs`; the earlier results below were measured at −47). It doesn't depend on the bot speaking, and it needs no GPU.
 - **Frame (repeats):** a 0.26 s sync sequence, then 172 coded symbols. The payload gets CRC-16 and a rate-½ K=7 convolutional code, plus an interleaver. A frame lasts 2.84 s.
 - **Decoder:** inverse shaping filter, then 10 ms loudness normalization, then a sync search (exact sample position, either polarity). Symbols are despread while timing is tracked in ±1-packet steps (jitter buffer) and ±1-sample steps (clock drift). Then soft Viterbi and the CRC check. A "flywheel" combines repeated frames when one fails.
 - **Optional:** `speech_margin_db` raises the bed under the bot's speech (speech masks it).

@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "hap1-watermark"
+name = "hap-watermark"
 version = "0.1.0"
 description = "Telephony-robust DSSS audio watermarking (64/128-bit payloads over 8 kHz phone calls) behind a pluggable embedder/detector SPI"
 readme = "README.md"
@@ -31,14 +31,14 @@ dependencies = [
 bed = ["soundfile>=0.12"]
 
 [project.urls]
-Repository = "https://github.com/Healthcare-Agent-Protocol/hap1-watermark"
-Issues = "https://github.com/Healthcare-Agent-Protocol/hap1-watermark/issues"
+Repository = "https://github.com/Healthcare-Agent-Protocol/hap-watermark"
+Issues = "https://github.com/Healthcare-Agent-Protocol/hap-watermark/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/hap1_watermark"]
+packages = ["src/hap_watermark"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/hap1_watermark", "tests", "LICENSE", "README.md", "pyproject.toml"]
+include = ["src/hap_watermark", "tests", "LICENSE", "README.md", "pyproject.toml"]
 
 [dependency-groups]
 # what CI needs to run the tests (no torch)
